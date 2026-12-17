@@ -1,0 +1,25 @@
+# H4: hidden-rotation sparse task (~3k forward passes per model: 3 seeds x 3 sizes x 17 views). Latent z ~ N(0, diag(i^-alpha)); observed x = Q z;
+# y = 1[beta^T z + noise > 0] with beta k-sparse in z-coordinates. Oracle member applies Q^T.
+name: toy
+out_dir: results/toy
+device: auto
+eps: 1.0e-4
+d: 32
+alpha: 0.5
+sparsity: 3
+noise: 0.3
+n_contexts: [32, 128, 512]
+n_test: 1000
+seeds: [0, 1, 2]
+n_random_rotations: 15
+models:
+  - {name: tabicl}
+  - {name: tabpfn, label: tabpfn35, version: V3_5}
+scoring:
+  prequential: {n0: 16, orderings: 1}
+  kfold: {k: 5}
+aggregation:
+  taus: ["1", "sqrt", "n"]
+  bb_draws: 1000
+  greedy_rounds: 40
+  stacking_pseudocounts: [4, 16]   # Dirichlet-regularized stacking (total pseudo-counts); see aggregate.stacking

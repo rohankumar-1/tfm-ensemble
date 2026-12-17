@@ -1,0 +1,17 @@
+# Toy (H4) with numpy stand-ins: centroid (rotation-INvariant: weights must be uniform) and
+# Gaussian naive Bayes (axis-aligned: should prefer the oracle view that undoes the hidden rotation).
+name: toy_stub
+out_dir: results/toy_stub
+device: cpu
+eps: 1.0e-4
+d: 32
+alpha: 0.5
+sparsity: 3
+noise: 0.3
+n_contexts: [32, 64, 128, 256, 512]
+n_test: 2000
+seeds: [0, 1, 2]
+n_random_rotations: 15
+models: [{name: centroid}, {name: gnb}]
+scoring: {prequential: {n0: 16, orderings: 1}, kfold: {k: 5}}
+aggregation: {taus: ["1", "sqrt", "n"], bb_draws: 500, greedy_rounds: 40}

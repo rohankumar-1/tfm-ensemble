@@ -1,0 +1,33 @@
+[project]
+name = "tfmens"
+version = "0.1.0"
+description = "Code-length-weighted ensembles of tabular foundation models (TabICLv2, TabPFN-3.5) on frozen embeddings"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "pandas>=2.0",
+  "matplotlib>=3.8",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# tabular foundation models (+ sklearn baselines)
+tfm = ["torch>=2.4", "tabicl>=2.0", "tabpfn>=10.0", "scikit-learn>=1.4", "huggingface_hub>=0.25"]
+# frozen-embedding extraction
+embed = ["torchvision>=0.19", "transformers>=4.44", "sentence-transformers>=3.0", "datasets>=2.20",
+         "pillow>=10.0", "tqdm>=4.66", "medmnist>=3.0"]
+dev = ["pytest>=8"]
+all = ["tfmens[tfm,embed,dev]"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

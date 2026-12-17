@@ -1,0 +1,16 @@
+# Pipeline test with the numpy CentroidModel on synthetic data (no GPU / downloads needed).
+name: stub
+data_dir: data/emb_stub
+out_dir: results/stub
+device: cpu
+eps: 1.0e-4
+n_test: 1000
+cache: true
+pairs: [[synth, fake]]
+shots: [4, 16, 64]
+seeds: [0, 1, 2, 3, 4]
+models: [{name: centroid}, {name: gnb}]
+views: {dims: [8, 32, 256], whiten: [false, true], n_rotations: 2, mixes: [1.0, 0.3], whiten_rotations: false}
+scoring: {prequential: {n0: 16, orderings: 1}, kfold: {k: 5}}
+aggregation: {taus: ["1", "sqrt", "n"], bb_draws: 200, greedy_rounds: 20, stacking_pseudocounts: [4, 16]}
+baselines: {rofe: {dim: 256, whiten: false, n_rot: 2}, logreg: true, knn: true}

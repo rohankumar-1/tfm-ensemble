@@ -1,0 +1,53 @@
+# GPU study on the HARDER datasets (no saturation): 2 image encoders, 5 shot levels, 10 seeds.
+#   python scripts/bench.py --config configs/gpu_hard.yaml        # measure, then:
+#   ./scripts/run_sharded.sh configs/gpu_hard.yaml 6              # one GPU, 6 processes
+name: gpu_hard
+data_dir: data/emb
+out_dir: results/gpu_hard
+device: auto            # cuda when available
+eps: 1.0e-4
+n_test: 2000
+train_cap: 10000
+test_cap: 5000
+cache: true
+
+pairs:
+  - [dermamnist, dinov2_base]
+  - [dermamnist, clip_b16]
+  - [retinamnist, dinov2_base]
+  - [retinamnist, clip_b16]
+  - [cifar100_fine10, dinov2_base]
+  - [cifar100_fine10, clip_b16]
+  - [sst5, mpnet]
+
+shots: [4, 8, 16, 32, 64]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+models:
+  - {name: tabicl}
+  - {name: tabpfn, label: tabpfn35, version: V3_5}
+
+views:
+  dims: [8, 16, 32, 64, 256]   # 256 capped at n-1 (RoFE width)
+  whiten: [false, true]
+  n_rotations: 4
+  mixes: [1.0, 0.3]
+  whiten_rotations: false      # per dim 1 + 4*2 + 1 = 10 members -> 50 total (duplicates dropped)
+
+scoring:
+  prequential: {n0: 16, orderings: 3}
+  kfold: {k: 5}
+
+aggregation:
+  taus: ["1", "sqrt", "n"]
+  bb_draws: 1000
+  greedy_rounds: 40
+  stacking_pseudocounts: [4, 16]
+
+baselines:
+  rofe: {dim: 256, whiten: false, n_rot: 4}
+  rofe_faithful: {dim: 256, n_rot: 4}
+  default_ensemble: {dim: 64}
+  default_n_estimators: 8
+  logreg: true
+  knn: true

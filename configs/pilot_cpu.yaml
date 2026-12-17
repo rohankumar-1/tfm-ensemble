@@ -1,0 +1,49 @@
+# CPU-sized pilot (no GPU yet). Same design as pilot.yaml, scaled down:
+#  - embeddings for 3k train-pool / 1k test images per dataset (k <= 32 x 10 classes needs only 320)
+#  - 3 seeds, 18 members, faithful RoFE kept (it is the key comparison)
+name: pilot_cpu
+data_dir: data/emb
+out_dir: results/pilot_cpu
+device: auto            # falls back to cpu automatically on this machine (MPS probe fails on macOS 14.3.1)
+eps: 1.0e-4
+n_test: 1000
+train_cap: 3000
+test_cap: 1000
+cache: true
+
+pairs:
+  - [cifar10, dinov2_base]
+  - [fashion_mnist, dinov2_base]
+  - [ag_news, mpnet]
+
+shots: [8, 32]
+seeds: [0, 1, 2]
+
+models:
+  - {name: tabicl}
+  - {name: tabpfn, label: tabpfn35, version: V3_5}
+
+views:
+  dims: [16, 32, 256]        # 256 capped at n-1 -> RoFE's width
+  whiten: [false, true]
+  n_rotations: 2
+  mixes: [1.0, 0.3]
+  whiten_rotations: false    # per dim: 1 + 2*2 + 1 = 6 members -> 18 total
+
+scoring:
+  prequential: {n0: 16, orderings: 1}
+  kfold: {k: 5}
+
+aggregation:
+  taus: ["1", "sqrt", "n"]
+  bb_draws: 1000
+  greedy_rounds: 40
+  stacking_pseudocounts: [4, 16]
+
+baselines:
+  rofe: {dim: 256, whiten: false, n_rot: 2}
+  rofe_faithful: {dim: 256, n_rot: 4}
+  default_ensemble: {dim: 32}
+  default_n_estimators: 8     # size of the default-ensemble baselines (rofe_faithful, default_ensemble); RoFE paper used TabICLv2 default (8)
+  logreg: true
+  knn: true

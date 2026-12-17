@@ -1,0 +1,20 @@
+# Core
+numpy>=1.26
+scipy>=1.11
+scikit-learn>=1.4
+pandas>=2.0
+matplotlib>=3.8
+pyyaml>=6.0
+# TFMs
+torch>=2.4
+tabicl>=2.0          # TabICLv2 (open weights, BSD-3)
+tabpfn>=8.1          # TabPFN-3 / 3.5 inference; weights are gated on Hugging Face (non-commercial license)
+huggingface_hub>=0.25
+# Embedding extraction
+torchvision>=0.19
+transformers>=4.44
+sentence-transformers>=3.0
+datasets>=2.20
+pillow>=10.0
+tqdm>=4.66
+medmnist>=3.0          # DermaMNIST, RetinaMNIST (harder, medical)

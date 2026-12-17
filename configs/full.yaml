@@ -1,0 +1,44 @@
+# Full study from docs/BRIEF.md. Run `python -m tfmens.run --config configs/full.yaml --dry-run` first.
+name: full
+data_dir: data/emb
+out_dir: results/full
+device: auto
+eps: 1.0e-4
+n_test: 2000
+cache: true
+pairs:
+  - [cifar10, dinov2_base]
+  - [cifar10, clip_b16]
+  - [fashion_mnist, dinov2_base]
+  - [fashion_mnist, clip_b16]
+  - [cifar100, dinov2_base]
+  - [cifar100, clip_b16]
+  - [dtd, dinov2_base]
+  - [dtd, clip_b16]
+  - [ag_news, mpnet]
+shots: [4, 8, 16, 32, 64]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+models:
+  - {name: tabicl}
+  - {name: tabpfn, label: tabpfn35, version: V3_5}   # skips datasets with >10 classes (cifar100, dtd)
+views:
+  dims: [8, 16, 32, 64, 256]
+  whiten: [false, true]
+  n_rotations: 4
+  mixes: [1.0, 0.3]
+  whiten_rotations: false
+scoring:
+  prequential: {n0: 16, orderings: 3}
+  kfold: {k: 5}
+aggregation:
+  taus: ["1", "sqrt", "n"]
+  bb_draws: 1000
+  greedy_rounds: 40
+  stacking_pseudocounts: [4, 16]   # Dirichlet-regularized stacking (total pseudo-counts); see aggregate.stacking
+baselines:
+  default_ensemble: {dim: 64}
+  default_n_estimators: 8     # size of the default-ensemble baselines (rofe_faithful, default_ensemble); RoFE paper used TabICLv2 default (8)
+  rofe: {dim: 256, whiten: false, n_rot: 4}
+  rofe_faithful: {dim: 256, n_rot: 4}
+  logreg: true
+  knn: true

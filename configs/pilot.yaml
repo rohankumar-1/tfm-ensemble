@@ -1,0 +1,46 @@
+# Pilot: small enough for a laptop. Check cost first: python scripts/bench.py --config configs/pilot.yaml
+name: pilot
+data_dir: data/emb
+out_dir: results/pilot
+device: auto            # auto -> mps if available, else cuda, else cpu
+eps: 1.0e-4             # probability floor for classes absent from a sub-context
+n_test: 1000            # test rows per dataset (fixed subsample)
+cache: true             # member outputs cached as float16 (~50 MB for the pilot); false = no cache
+
+pairs:                  # (dataset, encoder); embeddings from `python -m tfmens.embed --config ...`
+  - [cifar10, dinov2_base]
+  - [fashion_mnist, dinov2_base]
+  - [ag_news, mpnet]
+
+shots: [8, 32]          # labeled examples per class in the context
+seeds: [0, 1, 2, 3, 4]
+
+models:
+  - {name: tabicl}                                    # TabICLv2
+  - {name: tabpfn, label: tabpfn35, version: V3_5}    # TabPFN-3.5 (ModelVersion.V3_5)
+
+views:
+  dims: [16, 32, 256]        # 256 is capped at n-1 per run -> RoFE's default width min(n-1, 256)
+  whiten: [false, true]
+  n_rotations: 3
+  mixes: [1.0, 0.3]          # 1.0 = Haar (RoFE); 0.3 = partial rotation (between identity and Haar)
+  whiten_rotations: false    # whitened views: identity only (rotating isotropic data mostly reshuffles columns)
+  # -> per dim: 1 + 3*2 unwhitened + 1 whitened = 8 members; 24 total (duplicates dropped when d is capped)
+
+scoring:
+  prequential: {n0: 16, orderings: 1}
+  kfold: {k: 5}
+
+aggregation:
+  taus: ["1", "sqrt", "n"]   # pseudo-BMA temperatures: 1 (BMA), sqrt(n), n (per-sample)
+  bb_draws: 1000             # Bayesian-bootstrap draws for pseudo-BMA+
+  greedy_rounds: 40
+  stacking_pseudocounts: [4, 16]   # Dirichlet-regularized stacking (total pseudo-counts); see aggregate.stacking
+
+baselines:
+  rofe: {dim: 256, whiten: false, n_rot: 3}   # uniform over cached full-rotation members (1 estimator each)
+  rofe_faithful: {dim: 256, n_rot: 4}         # RoFE as published: min(n-1,256) dims, 4 rotations, default ensemble
+  default_ensemble: {dim: 32}
+  default_n_estimators: 8     # size of the default-ensemble baselines (rofe_faithful, default_ensemble); RoFE paper used TabICLv2 default (8)
+  logreg: true
+  knn: true

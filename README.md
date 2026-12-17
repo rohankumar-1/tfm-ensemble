@@ -1,118 +1,106 @@
-# tfm-ensemble — code-length–weighted ensembles of tabular foundation models on embeddings
+# tfm-ensemble
 
-**Idea.** TFMs (TabICLv2, TabPFN-3.5) applied to frozen image/text embeddings are usually fed several
-"views" of the data (PCA, random rotations — CoMET/RoFE) whose predictions are averaged *uniformly*.
-We weight each view by how well it **compresses the labeled context** — its held-out code length
-(block-prequential or K-fold NLL), computed in-context with no refitting — i.e. pseudo-BMA /
-stacking with prequential-MDL scores. Full brief: [`docs/BRIEF.md`](docs/BRIEF.md). Running log of assumptions, findings and
-library notes: [`docs/NOTES.md`](docs/NOTES.md).
+**Code-length–weighted ensembles of tabular foundation models (TFMs) on frozen embeddings.**
 
-## Setup (Apple Silicon)
+TFMs such as [TabICLv2](https://github.com/soda-inria/tabicl) and [TabPFN-3.5](https://github.com/PriorLabs/TabPFN)
+can classify frozen image/text embeddings in-context. Current pipelines (CoMET, RoFE) feed them several
+"views" of the embeddings — PCA, random rotations — and average the predictions **uniformly**.
+This repo instead weights each view by how well the TFM **compresses the labeled context** through it:
+its held-out code length (block-prequential or K-fold log loss), computed in-context with no refitting.
+By the chain rule the prequential code length is −log p(y | x, view), so these weights are (approximate)
+Bayesian model averaging over transformations of the TFM's prior; we also compare tempered BMA,
+pseudo-BMA+, stacking and Dirichlet-regularized stacking.
 
-```bash
-./scripts/setup_mac.sh                 # creates .venv with torch, tabicl, tabpfn, transformers, ...
-source .venv/bin/activate
-# TabPFN-3.5 license: on the first fit, tabpfn opens a Prior Labs browser login to accept the license
-# (unless already accepted); the token is then cached. No Hugging Face step needed (docs/MODELS.md).
-export PYTORCH_ENABLE_MPS_FALLBACK=1
-python scripts/smoke.py                # run interactively once; output also saved to results/smoke.log
-python tests/test_core.py              # unit tests (numpy only)
-```
+Background, assumptions and findings: [`docs/NOTES.md`](docs/NOTES.md) · original brief: [`docs/BRIEF.md`](docs/BRIEF.md)
 
-See [`docs/MODELS.md`](docs/MODELS.md) for pinning the TabPFN checkpoint (3.5 vs the package default).
+## Status (preliminary)
 
-## Run order
+- **Toy with a hidden rotation (both TFMs, 3 seeds):** TFMs are strongly rotation-sensitive, and code-length
+  weighting recovers the oracle view — e.g. TabPFN-3.5 at n = 128: NLL 0.366 (uniform) → 0.238 (stacking).
+- **CIFAR-10 + DINOv2 (3 seeds):** saturated (≈97% acc., AUROC 0.999); no view beats the uniform average even in
+  hindsight, so weighting has nothing to gain (regularized stacking ≈ uniform). The uniform average over our 18
+  diverse views beats faithful RoFE at k = 32 for both TFMs.
+- **Next:** harder datasets (DermaMNIST, RetinaMNIST, fine-grained CIFAR-100, SST-5) — `configs/pilot_hard.yaml`
+  (CPU) and `configs/gpu_hard.yaml` (GPU).
 
-One command for the whole pilot (stops at the first failing stage; restart from a stage with e.g.
-`./scripts/run_pilot.sh embed`):
-
-```bash
-./scripts/run_pilot.sh
-PILOT_CONFIG=configs/pilot_cpu.yaml ./scripts/run_pilot.sh embed   # CPU-sized pilot (no GPU), from the embed stage
-```
-
-Or stage by stage:
+## Install
 
 ```bash
-# 0) pipeline check without GPU/downloads (numpy stub model, synthetic data; ~2 s)
-python scripts/make_stub_data.py && python -m tfmens.run --config configs/stub.yaml && python -m tfmens.analyze --dir results/stub
-python -m tfmens.toy --config configs/toy_stub.yaml   # stub toy: all weights equal (the stub model is rotation-invariant)
-
-# 1) embeddings for the pilot (downloads CIFAR-10, Fashion-MNIST, AG News + DINOv2 / MPNet)
-python -m tfmens.embed --config configs/pilot.yaml
-
-# 2) time a forward pass per model and project the pilot's runtime BEFORE launching
-python scripts/bench.py --config configs/pilot.yaml
-
-# 3) toy experiment (H4: does weighting find the view that undoes a hidden rotation?)
-python -m tfmens.toy --config configs/toy.yaml && python -m tfmens.analyze --toy results/toy
-
-# 4) pilot (resumable; member outputs cached under results/cache/)
-python -m tfmens.run --config configs/pilot.yaml --dry-run
-python -m tfmens.run --config configs/pilot.yaml
-python -m tfmens.analyze --dir results/pilot
-
-# 5) full study: same commands with configs/full.yaml (dry-run first!)
+# macOS / CPU
+./scripts/setup_mac.sh && source .venv/bin/activate
+# Linux + NVIDIA GPUs (details: docs/GPU.md)
+./scripts/setup_linux.sh && source .venv/bin/activate
 ```
+Core code (views, scoring, aggregation, analysis) needs only numpy/scipy/pandas/matplotlib:
+`pip install -e .`; models and embedding extraction: `pip install -e ".[tfm,embed]"`.
 
-Use `--limit N` on `tfmens.run` to stop after N (dataset, k, seed) runs — handy for a first timing check.
+**TabPFN-3.5 license:** weights are non-commercial (research and internal evaluation allowed). The first
+download asks you to accept the license via a Prior Labs login (browser), or set `TABPFN_TOKEN` on headless
+machines — see [`docs/MODELS.md`](docs/MODELS.md) and [`docs/GPU.md`](docs/GPU.md).
 
-**On a GPU (e.g. one L40S): run shards in parallel.** Calls are small, so one process leaves most of the GPU idle:
+## Quickstart
 
 ```bash
-python scripts/bench.py --config configs/full.yaml        # measure first
-./scripts/run_sharded.sh configs/full.yaml 6               # 6 processes share the GPU; analyze merges shards
-GPUS="0 1" ./scripts/run_sharded.sh configs/full.yaml 8    # several GPUs: shards round-robin over devices
+python tests/test_core.py                       # unit tests (numpy only)
+python scripts/smoke.py                         # both TFMs load and run? (device, timings)
+
+# whole pilot, stage by stage, stopping at the first failure (logs in results/*/run.log)
+PILOT_CONFIG=configs/pilot_hard.yaml STAGES="embed bench pilot analyze" ./scripts/run_pilot.sh embed
+
+# or manually
+python -m tfmens.embed --config configs/pilot_hard.yaml      # frozen embeddings -> data/emb/
+python scripts/bench.py --config configs/pilot_hard.yaml     # time a forward pass, project runtime
+python -m tfmens.run   --config configs/pilot_hard.yaml      # resumable; member outputs cached
+python -m tfmens.analyze --dir results/pilot_hard            # summary.md, paired tests, plots
+
+# GPU: several processes share one GPU (calls are small)
+./scripts/run_sharded.sh configs/gpu_hard.yaml 6
 ```
 
-`--shard i/N` processes every N-th (dataset, k, seed) run; shards write to `<out_dir>/shards/` and are
-resumable like normal runs. Verified: merged shard results are identical to an unsharded run.
+No-GPU, no-download pipeline check (what CI runs):
+```bash
+python scripts/make_stub_data.py && PYTHONPATH=src python -m tfmens.run --config configs/stub.yaml
+PYTHONPATH=src python -m tfmens.analyze --dir results/stub
+```
 
-## Layout
+## Configs
 
-| Path | What |
+| Config | Purpose |
 |---|---|
-| `src/tfmens/views.py` | standardize → PCA(d) → [whiten] → [Haar or partial rotation]; fit on context X only; duplicate views (capped d) dropped |
-| `src/tfmens/models.py` | `TabICLModel`, `TabPFNModel` (n_estimators=1 per view; weights loaded once), numpy stand-ins `CentroidModel` (rotation-invariant) and `GaussianNBModel` (axis-aligned) |
-| `src/tfmens/scoring.py` | block-prequential code length + stratified K-fold OOF probabilities (scored rows always on the query side) |
-| `src/tfmens/aggregate.py` | uniform, best-single, pseudo-BMA (τ = 1, √n, n), pseudo-BMA+ (Bayesian bootstrap), stacking (EM), Dirichlet-regularized stacking (`stacking_pc<c>`), Caruana greedy |
-| `src/tfmens/stats.py` | context geometry: effective rank, anisotropy, top-8 variance share, label–variance alignment |
-| `src/tfmens/run.py` | experiment loop, member cache, baselines (RoFE-style, default ensemble, single views, logreg/kNN), `--dry-run` cost projection |
-| `src/tfmens/toy.py` | hidden-rotation sparse toy (H4) |
-| `src/tfmens/embed.py` | frozen-embedding extraction (DINOv2, CLIP B/16, MPNet) |
-| `src/tfmens/analyze.py` | paired differences vs uniform with bootstrap CIs, win rates, plots |
-| `configs/` | `stub`, `toy`, `pilot`, `full` |
+| `stub.yaml`, `toy_stub.yaml` | numpy stand-in models on synthetic data (tests / CI) |
+| `toy.yaml` | hidden-rotation toy with the real TFMs (H4) |
+| `pilot_cpu.yaml` | CIFAR-10, Fashion-MNIST, AG News — small enough for a laptop CPU |
+| `pilot_hard.yaml` | DermaMNIST, RetinaMNIST, CIFAR-100 trees & flowers, SST-5 — laptop CPU |
+| `pilot.yaml`, `full.yaml` | original pilot / full study on the easier datasets (GPU) |
+| `gpu_hard.yaml` | full study on the harder datasets: 2 encoders, k ∈ {4…64}, 10 seeds (GPU) |
+
+## Method components
+
+- **Views** (`views.py`): standardize → PCA(d) → [whiten] → [Haar or partial rotation], fit on the context X only.
+  d = 256 is capped at n−1 (RoFE's width); duplicate views are dropped.
+- **Scores** (`scoring.py`): block-prequential code length (doubling context sizes) and stratified K-fold
+  out-of-fold probabilities; scored rows are always on the query side.
+- **Weights** (`aggregate.py`): uniform, best-single, pseudo-BMA (τ = 1, √n, n), pseudo-BMA+, stacking (EM),
+  Dirichlet-regularized stacking (`stacking_pc<c>`, total pseudo-count c), Caruana greedy selection.
+- **Baselines** (`run.py`): faithful RoFE (min(n−1,256) dims, 4 rotations, 8-estimator TFM ensemble),
+  CoMET-style PCA + default ensemble, single views, logistic regression, kNN, and a hindsight-best member (reference only).
+- **Diagnostics**: per-member prequential learning curves (crossing check), context geometry
+  (`stats.py`: effective rank, anisotropy, label–variance alignment), post-hoc AUROC from the cache.
 
 ## Outputs (`results/<name>/`)
 
-- `results.csv` — one row per (dataset, encoder, k, seed, model, method): acc, NLL, ECE, Brier, weight entropy, max weight, weight-averaged PCA dim
-- `weights.csv` — every member's weight and code lengths per rule
-- `curves.csv` — each member's prequential learning curve (mean NLL per block vs context size)
-- `context_stats.csv` — geometry of each labeled context (see `stats.py`)
-- `timing.csv` — forward passes, seconds and status (ok / error) per run
-- `run.log` — progress and full tracebacks of any failure (a failing model is logged and skipped)
-- after `analyze`: `summary.md` (incl. learning-curve crossing check, assumption A7), `paired_vs_uniform.csv`, `means_by_k.csv`, `gain_<model>.png`
+`results.csv` (acc, NLL, ECE, Brier, AUROC per dataset × encoder × k × seed × model × method), `weights.csv`,
+`curves.csv`, `context_stats.csv`, `timing.csv`, `run.log`; after `analyze`: `summary.md`,
+`paired_vs_uniform.csv`, `means_by_k.csv`, `gain_vs_geometry.csv`, plots. Shard runs write to
+`results/<name>/shards/*` and are merged by `analyze`.
 
-Baselines: `rofe_faithful` (RoFE as published: min(n−1,256) dims, 4 Haar rotations, the TFM's default ensemble),
-`rofe_uniform_members` (uniform over cached rotated members), `default_ensemble_pca*` (CoMET-style),
-`single_*` (one fixed view), `logreg`/`knn` (sklearn on raw embeddings).
+## Layout
 
-## Disk use
-
-Embeddings are stored as float16 (~10–20 MB per dataset × encoder); `tfmens.embed` deletes downloaded
-archives after extraction (`--keep-archives` to keep them). Member outputs are cached as float16
-(~50 MB for the pilot); set `cache: false` to skip caching (resume still works per run, but
-re-aggregating with new rules then requires recomputation). Model weights live in `~/.cache`
-(Hugging Face / TabPFN), outside this folder.
-
-`oracle_best_member_HINDSIGHT` uses test labels and is a reference ceiling only — never a method.
-
-## Notes / known limitations
-
-- Views are fit once on the full context X (unsupervised, no labels); scoring and final prediction share them.
-- The first n0 rows are not scored by the prequential code; the offset is identical across members, so it cancels in the weights.
-- Classes absent from a sub-context get probability `eps` (config) and rows are renormalized.
-- The pilot uses ≤10-class datasets so TabPFN needs no many-class wrapper; check TabPFN-3.5's class limit before adding CIFAR-100 / DTD for it.
-- TFMs standardize columns internally, so an unrotated, unwhitened PCA view reaches the model effectively whitened; the meaningful contrast is rotated-unwhitened (Euclidean geometry, RoFE) vs whitened (Mahalanobis).
-- Planned Phase 2 (not implemented): continuous search — learned orthogonal rotation and low-rank steering vectors optimized on K-fold NLL.
-# tfm-ensemble
+```
+src/tfmens/   views, models, scoring, aggregate, metrics, stats, run, toy, embed, analyze
+scripts/      setup_{mac,linux}.sh, smoke, bench, prefetch, run_pilot.sh, run_sharded.sh, posthoc_auroc
+slurm/        embed / single-GPU sharded / job-array templates
+configs/      experiment configs (see table)
+docs/         BRIEF, NOTES (assumptions + findings), MODELS, GPU
+tests/        numpy-only unit tests
+```
